@@ -704,7 +704,8 @@ class DeyeTouActionLogCard extends DeyeTouManagerCard {
     const routineActions = new Set([
       "Selling settings changed", "Selling findings cleared",
       "Selling target SOC changed", "Weekday assignment changed",
-      "Selling plan calculated",
+      "Selling plan calculated", "Selling plan recalculated manually",
+      "Manual selling plan recalculation failed",
     ]);
     const allEvents = Array.isArray(attributes?.action_log) ? [...attributes.action_log].reverse() : [];
     const events = this._logMode === "verbose"

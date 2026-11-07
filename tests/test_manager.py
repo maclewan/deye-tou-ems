@@ -804,6 +804,18 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         await self.call("approve_selling_range", date="2026-10-27", start="18:00", approved=True)
         self.assertTrue(self.hass.saved["selling"]["plans"]["2026-10-27"]["ranges"][0]["approved"])
         self.assertFalse(self.hass.saved["selling"]["plans"]["2026-10-27"]["ranges"][1]["approved"])
+        today_entity = put_rce_prices(self.hass, date(2026, 10, 27), "price")
+        for record in self.hass.states[today_entity].attributes["prices"]:
+            if record["period"].startswith("19:"):
+                record["rce_pln"] = 800
+        with patch.object(MANAGER.dt_util, "now", return_value=datetime(2026, 10, 27, 0, 0, 15)):
+            self.hass.midnight_callback(None)
+            await self.hass.finish_tasks()
+        plan = self.hass.saved["selling"]["plans"]["2026-10-27"]
+        self.assertTrue(next(item for item in plan["ranges"] if item["start"] == "18:00")["approved"])
+        self.assertIn("Selling plan recalculated automatically", [
+            record["action"] for record in self.hass.saved["actions"]
+        ])
         with patch.object(MANAGER.dt_util, "now", return_value=datetime(2026, 10, 26, 18)):
             await self.call("refresh_selling_plan", day="tomorrow")
         self.assertTrue(self.hass.saved["selling"]["plans"]["2026-10-27"]["ranges"][0]["approved"])

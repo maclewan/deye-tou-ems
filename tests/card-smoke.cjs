@@ -129,10 +129,14 @@ actionLogCard.hass = { states: {
   "sensor.deye_tou_preset_manager": { attributes: { action_log: [
     {timestamp:"2026-10-26T18:00:00", action:"Selling target SOC changed", detail:"routine"},
     {timestamp:"2026-10-26T18:01:00", action:"Selling started", detail:"important"},
+    {timestamp:"2026-10-26T18:02:00", action:"Selling plan recalculated manually", detail:"routine"},
+    {timestamp:"2026-10-27T00:00:15", action:"Selling plan recalculated automatically", detail:"nightly"},
   ] } },
 } };
 assert.match(actionLogCard.shadowRoot.innerHTML, /Selling started/);
 assert.doesNotMatch(actionLogCard.shadowRoot.innerHTML, /Selling target SOC changed/);
+assert.doesNotMatch(actionLogCard.shadowRoot.innerHTML, /Selling plan recalculated manually/);
+assert.match(actionLogCard.shadowRoot.innerHTML, /Selling plan recalculated automatically/);
 assert.match(actionLogCard.shadowRoot.innerHTML, /<option value="normal" selected>Normal/);
 const sellingCard = new SellingCard();
 sellingCard._translationCache.en = english;
