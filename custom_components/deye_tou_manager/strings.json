@@ -9,13 +9,14 @@
           "today_price_entity": "RCE PSE Price entity",
           "tomorrow_price_entity": "RCE PSE Price Tomorrow entity",
           "battery_soc_entity": "Battery SOC sensor (normally sensor.<inverter prefix>_battery_bms_soc)",
+          "workday_entity": "Today's Workday binary sensor (optional)",
           "export_energy_entity": "Grid export energy meter (cumulative)",
           "import_energy_entity": "Grid import energy meter (cumulative)"
         }
       }
     },
     "error": {
-      "invalid_entity": "Choose one of the detected Work Mode entities."
+      "invalid_entity": "Choose valid entities."
     },
     "abort": {
       "no_compatible_entities": "No compatible Work Mode entity was found. Set up the Lewa-Reka ESPHome inverter first, then try again."
@@ -30,13 +31,14 @@
           "today_price_entity": "RCE PSE Price entity (automatic detection when empty)",
           "tomorrow_price_entity": "RCE PSE Price Tomorrow entity (automatic detection when empty)",
           "battery_soc_entity": "Battery SOC sensor (normally sensor.<inverter prefix>_battery_bms_soc)",
+          "workday_entity": "Today's Workday binary sensor (optional)",
           "export_energy_entity": "Grid export energy meter (cumulative; Wh, kWh, or MWh)",
           "import_energy_entity": "Grid import energy meter (cumulative; Wh, kWh, or MWh)"
         }
       }
     },
     "error": {
-      "invalid_entity": "Choose one of the detected Work Mode entities."
+      "invalid_entity": "Choose valid entities."
     },
     "abort": {
       "no_compatible_entities": "No compatible Work Mode entity was found."

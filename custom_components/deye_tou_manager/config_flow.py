@@ -10,6 +10,7 @@ from . import (
     CONF_BATTERY_SOC_ENTITY,
     CONF_EXPORT_ENERGY_ENTITY,
     CONF_IMPORT_ENERGY_ENTITY,
+    CONF_WORKDAY_ENTITY,
     CONF_WORK_MODE_ENTITY,
     DOMAIN,
     default_battery_soc_entity,
@@ -25,16 +26,20 @@ class DeyeTouManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         candidates = work_mode_candidates(self.hass)
         energy_meters = [""] + energy_meter_candidates(self.hass)
+        workday_sensors = [""] + sorted(self.hass.states.async_entity_ids("binary_sensor"))
         if not candidates:
             return self.async_abort(reason="no_compatible_entities")
         if user_input is not None:
+            workday = user_input.get(CONF_WORKDAY_ENTITY, "")
             if (user_input[CONF_WORK_MODE_ENTITY] in candidates
+                    and workday in workday_sensors
                     and user_input.get(CONF_EXPORT_ENERGY_ENTITY, "") in energy_meters
                     and user_input.get(CONF_IMPORT_ENERGY_ENTITY, "") in energy_meters):
                 return self.async_create_entry(
                     title="Deye TOU EMS",
                     data={
                         CONF_WORK_MODE_ENTITY: user_input[CONF_WORK_MODE_ENTITY],
+                        CONF_WORKDAY_ENTITY: workday,
                         CONF_EXPORT_ENERGY_ENTITY: user_input.get(CONF_EXPORT_ENERGY_ENTITY, ""),
                         CONF_IMPORT_ENERGY_ENTITY: user_input.get(CONF_IMPORT_ENERGY_ENTITY, ""),
                     },
@@ -49,6 +54,7 @@ class DeyeTouManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema({
                 key: vol.In(candidates),
+                vol.Required(CONF_WORKDAY_ENTITY, default=""): vol.In(workday_sensors),
                 vol.Required(CONF_EXPORT_ENERGY_ENTITY, default=""): vol.In(energy_meters),
                 vol.Required(CONF_IMPORT_ENERGY_ENTITY, default=""): vol.In(energy_meters),
             }),
@@ -58,12 +64,12 @@ class DeyeTouManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        """Allow choosing a different inverter after installation."""
+        """Allow changing integration settings after installation."""
         return DeyeTouManagerOptionsFlow()
 
 
 class DeyeTouManagerOptionsFlow(config_entries.OptionsFlow):
-    """Change the selected Work Mode entity."""
+    """Change the selected inverter and related entities."""
 
     async def async_step_init(self, user_input=None):
         current = self.config_entry.options.get(
@@ -78,6 +84,12 @@ class DeyeTouManagerOptionsFlow(config_entries.OptionsFlow):
             return self.async_abort(reason="no_compatible_entities")
         price_entities = rce_price_entities(self.hass)
         energy_meters = [""] + energy_meter_candidates(self.hass)
+        workday_default = self.config_entry.options.get(
+            CONF_WORKDAY_ENTITY, self.config_entry.data.get(CONF_WORKDAY_ENTITY, "")
+        )
+        workday_sensors = [""] + sorted(self.hass.states.async_entity_ids("binary_sensor"))
+        if workday_default not in workday_sensors:
+            workday_sensors.append(workday_default)
         today_prices = ["", price_entities.get("today", "")]
         tomorrow_prices = ["", price_entities.get("tomorrow", "")]
         battery_default = self.config_entry.options.get(
@@ -101,7 +113,9 @@ class DeyeTouManagerOptionsFlow(config_entries.OptionsFlow):
             energy_values[key] = values
         if user_input is not None:
             battery_soc = user_input.get(CONF_BATTERY_SOC_ENTITY, "")
+            workday = user_input.get(CONF_WORKDAY_ENTITY, "")
             if (user_input[CONF_WORK_MODE_ENTITY] in candidates
+                    and workday in workday_sensors
                     and user_input[CONF_TODAY_PRICE_ENTITY] in today_prices
                     and user_input[CONF_TOMORROW_PRICE_ENTITY] in tomorrow_prices
                     and user_input[CONF_EXPORT_ENERGY_ENTITY] in energy_values[CONF_EXPORT_ENERGY_ENTITY]
@@ -109,6 +123,7 @@ class DeyeTouManagerOptionsFlow(config_entries.OptionsFlow):
                     and isinstance(battery_soc, str) and battery_soc.startswith("sensor.")):
                 return self.async_create_entry(title="", data={
                     **user_input, CONF_BATTERY_SOC_ENTITY: battery_soc,
+                    CONF_WORKDAY_ENTITY: workday,
                 })
             errors = {"base": "invalid_entity"}
         else:
@@ -117,6 +132,7 @@ class DeyeTouManagerOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="init", data_schema=vol.Schema({
                 key: vol.In(candidates),
+                vol.Required(CONF_WORKDAY_ENTITY, default=workday_default): vol.In(workday_sensors),
                 vol.Required(CONF_TODAY_PRICE_ENTITY, default=self.config_entry.options.get(
                     CONF_TODAY_PRICE_ENTITY, price_entities.get("today", "")
                 )): vol.In(today_prices),

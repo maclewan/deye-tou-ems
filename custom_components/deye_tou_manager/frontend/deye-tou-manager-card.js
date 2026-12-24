@@ -1,7 +1,7 @@
 /* Deye TOU EMS: standalone Lovelace card, no external JS dependencies. */
 const CARD_LANGUAGE_KEY = "deye-tou-manager-card-language";
 const ACTION_LOG_MODE_KEY = "deye-tou-action-log-mode";
-const CARD_TRANSLATION_VERSION = "1.0.4";
+const CARD_TRANSLATION_VERSION = "1.0.5";
 class DeyeTouManagerCard extends HTMLElement {
   constructor() {
     super();
@@ -263,9 +263,9 @@ class DeyeTouManagerCard extends HTMLElement {
         : { name:"", originalName:null, presetId:null, preset:this.blank() };
     }
     const days = Object.fromEntries(["monday", "tuesday", "wednesday", "thursday",
-      "friday", "saturday", "sunday"].map(day => [day, this.tr(day)]));
+      "friday", "saturday", "sunday", "holiday"].map(day => [day, this.tr(day)]));
     const options = names.map(n => `<option value="${this.escape(n)}" ${n === this._selected ? "selected" : ""}>${this.escape(n)}</option>`).join("");
-    const assignmentSelect = ([key, label]) => `<div class="day"><label>${this.escape(label)}</label><select data-day="${key}">
+    const assignmentSelect = ([key, label]) => `<div class="day"><label>${this.escape(label)}</label><select data-day="${key}"${key === "holiday" && !data.workday_entity ? " disabled" : ""}>
       <option value="">${this.h("noAssignment")}</option>${names.map(n => `<option value="${this.escape(n)}" ${data.assignments?.[key] === n ? "selected" : ""}>${this.escape(n)}</option>`).join("")}</select></div>`;
     this.shadowRoot.innerHTML = `
       <style>
@@ -294,6 +294,7 @@ class DeyeTouManagerCard extends HTMLElement {
         .live-time{font-weight:600;font-size:13px}.live-details{color:var(--secondary-text-color);line-height:1.5;margin-top:2px}
         .days{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.day-column{display:grid;align-content:start;gap:10px}
         .day{display:flex;align-items:center;gap:9px}.day label{min-width:88px;font-size:13px}.day select{flex:1;min-width:0}
+        .day select:disabled{opacity:.55}
         .automode{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--secondary-background-color);border-radius:10px;padding:13px;margin:12px 0}
         .automode label{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px}
         .automode input{width:20px;height:20px;min-height:auto;accent-color:var(--primary-color)}
@@ -368,8 +369,8 @@ class DeyeTouManagerCard extends HTMLElement {
       this.act("assign_day",{day:e.target.dataset.day,name:e.target.value})));
     $("auto-enabled")?.addEventListener("change",e=>{
       const enabled=e.target.checked;
-      const risky = Object.values(data.assignments || {}).some(name =>
-        presets[name]?.work_mode === "Selling First");
+      const risky = Object.entries(data.assignments || {}).some(([day, name]) =>
+        (day !== "holiday" || data.workday_entity) && presets[name]?.work_mode === "Selling First");
       const warning = risky ? this.tr("autoWarning") : "";
       if (enabled && !window.confirm(this.tr("autoConfirm", {warning}))) {
         e.target.checked=false;return;
@@ -703,7 +704,7 @@ class DeyeTouActionLogCard extends DeyeTouManagerCard {
     const attributes = this._hass?.states["sensor.deye_tou_preset_manager"]?.attributes;
     const routineActions = new Set([
       "Selling settings changed", "Selling findings cleared",
-      "Selling target SOC changed", "Weekday assignment changed",
+      "Selling target SOC changed", "Weekday assignment changed", "Holiday assignment changed",
       "Selling plan calculated", "Selling plan recalculated manually",
       "Manual selling plan recalculation failed",
     ]);

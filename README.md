@@ -48,14 +48,16 @@ HACS installs the integration and registers the shared card resource automatical
 
 ## Configuration
 
-Add **Deye TOU EMS** in **Settings → Devices & services** and choose your inverter's Work Mode entity. Optionally select grid export/import meters for revenue estimates. You can change these later in **Configure**.
+Add **Deye TOU EMS** in **Settings → Devices & services** and choose your inverter's Work Mode entity. Optionally select grid export/import meters for revenue estimates and a Workday binary sensor for holiday scheduling. You can change these later in **Configure**.
+
+To schedule holidays, select a [Workday binary sensor](https://www.home-assistant.io/integrations/workday/) for today (offset 0) and assign a preset to **Holiday** on the TOU card. On Monday through Friday, the automatic schedule uses the Holiday assignment when the sensor is `off`. If that assignment is empty, the schedule skips the apply. An unset, missing, or unavailable sensor leaves the schedule on the normal day assignment. Saturday and Sunday always use their own assignments.
 
 After setup, `sensor.deye_tou_preset_manager` contains the integration data.
 
 With dashboard resources in storage mode (Home Assistant's default), the integration automatically keeps one JavaScript module resource for both cards at:
 
 ```text
-/api/deye_tou_manager/deye-tou-manager-card.js?v=1.0.4
+/api/deye_tou_manager/deye-tou-manager-card.js?v=1.0.5
 ```
 
 Add a manual card to your dashboard:
@@ -99,7 +101,7 @@ The integration also registers these Home Assistant actions:
 | `deye_tou_manager.save_current` | Save the current ESPHome readings as a preset | No |
 | `deye_tou_manager.save_definition` | Save an offline preset definition | No |
 | `deye_tou_manager.delete` | Delete a preset and clear its day assignments | No |
-| `deye_tou_manager.assign_day` | Assign or clear a weekday preset | No |
+| `deye_tou_manager.assign_day` | Assign or clear the preset for a day of the week or `holiday` | No |
 | `deye_tou_manager.set_auto` | Enable or disable the built-in schedule | No immediate write |
 | `deye_tou_manager.apply` | Apply a preset to the inverter | Yes |
 | `deye_tou_manager.set_selling_settings` | Configure selling and Dry run | No immediate write |
@@ -134,7 +136,7 @@ For meter requirements and calculation details, see [Advanced usage and safety](
 | Card does not load | Confirm that the integration is active and the card resource URL matches the URL above, then refresh the browser. |
 | No compatible Work Mode entity at UI setup | Finish the ESPHome setup and confirm its `select.…_system_work_mode` entity appears in Home Assistant, then try again. |
 | Apply fails or TOU remains off | Check the selected Work Mode entity, ESPHome availability, the six slot readings, all seven day switches, and Home Assistant logs before manually enabling TOU. |
-| Schedule does not apply a preset | Confirm it is enabled and that today's weekday has an assignment. |
+| Schedule does not apply a preset | Confirm it is enabled and that today's day or Holiday has an assignment. |
 
 ## Development
 

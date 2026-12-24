@@ -468,6 +468,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             "type": "create_entry", "title": "Deye TOU EMS",
             "data": {
                 MANAGER.CONF_WORK_MODE_ENTITY: "select.my_deye_system_work_mode",
+                MANAGER.CONF_WORKDAY_ENTITY: "",
                 MANAGER.CONF_EXPORT_ENERGY_ENTITY: "",
                 MANAGER.CONF_IMPORT_ENERGY_ENTITY: "",
             },
@@ -491,6 +492,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             "type": "create_entry", "title": "Deye TOU EMS",
             "data": {
                 MANAGER.CONF_WORK_MODE_ENTITY: entity_id,
+                MANAGER.CONF_WORKDAY_ENTITY: "",
                 MANAGER.CONF_EXPORT_ENERGY_ENTITY: "",
                 MANAGER.CONF_IMPORT_ENERGY_ENTITY: "",
             },
@@ -514,6 +516,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             "type": "create_entry", "title": "",
             "data": {
                 MANAGER.CONF_WORK_MODE_ENTITY: "select.new_system_work_mode",
+                MANAGER.CONF_WORKDAY_ENTITY: "",
                 MANAGER.CONF_TODAY_PRICE_ENTITY: "",
                 MANAGER.CONF_TOMORROW_PRICE_ENTITY: "",
                 MANAGER.CONF_BATTERY_SOC_ENTITY: "sensor.new_battery_bms_soc",
@@ -564,8 +567,99 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["data"][MANAGER.CONF_EXPORT_ENERGY_ENTITY], export)
         self.assertEqual(result["data"][MANAGER.CONF_IMPORT_ENERGY_ENTITY], imported)
 
+    async def test_workday_sensor_can_be_selected_and_cleared(self):
+        hass = FakeHass()
+        work_mode = MANAGER.LEGACY_WORK_MODE_ENTITY
+        workday = "binary_sensor.workday_today"
+        put_live(hass, sample_preset())
+        hass.states.async_set(workday, "off")
+        flow = CONFIG_FLOW.DeyeTouManagerConfigFlow()
+        flow.hass = hass
+        form = await flow.async_step_user()
+        self.assertEqual(form["data_schema"][MANAGER.CONF_WORKDAY_ENTITY], ["", workday])
+        result = await flow.async_step_user({
+            MANAGER.CONF_WORK_MODE_ENTITY: work_mode,
+            MANAGER.CONF_WORKDAY_ENTITY: workday,
+        })
+        self.assertEqual(result["data"][MANAGER.CONF_WORKDAY_ENTITY], workday)
+
+        entry = FakeEntry(data=result["data"])
+        options = CONFIG_FLOW.DeyeTouManagerConfigFlow.async_get_options_flow(entry)
+        options.config_entry = entry
+        options.hass = hass
+        hass.states.async_remove(workday)
+        form = await options.async_step_init()
+        self.assertEqual(form["data_schema"][MANAGER.CONF_WORKDAY_ENTITY], ["", workday])
+        result = await options.async_step_init({
+            MANAGER.CONF_WORK_MODE_ENTITY: work_mode,
+            MANAGER.CONF_WORKDAY_ENTITY: "",
+            MANAGER.CONF_TODAY_PRICE_ENTITY: "",
+            MANAGER.CONF_TOMORROW_PRICE_ENTITY: "",
+            MANAGER.CONF_BATTERY_SOC_ENTITY: MANAGER.default_battery_soc_entity(work_mode),
+            MANAGER.CONF_EXPORT_ENERGY_ENTITY: "",
+            MANAGER.CONF_IMPORT_ENERGY_ENTITY: "",
+        })
+        self.assertEqual(result["data"][MANAGER.CONF_WORKDAY_ENTITY], "")
+
 
 class ResourceAndSetupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_schedule_selects_holiday_only_on_non_working_weekdays(self):
+        workday = "binary_sensor.workday_today"
+        saved = {
+            "presets": {"Regular": sample_preset(), "Holiday": sample_preset()},
+            "assignments": {day: "Regular" for day in MANAGER.DAYS} | {"holiday": "Holiday"},
+            "auto_enabled": True,
+        }
+        saved["presets"]["Regular"]["slots"][0]["soc"] = 70
+        saved["presets"]["Holiday"]["slots"][0]["soc"] = 80
+        cases = (
+            (date(2026, 10, 26), "off", False, "Regular", 70),
+            (date(2026, 10, 26), "off", True, "Holiday", 80),
+            (date(2026, 10, 30), "off", True, "Holiday", 80),
+            (date(2026, 10, 26), "on", True, "Regular", 70),
+            (date(2026, 10, 26), "unavailable", True, "Regular", 70),
+            (date(2026, 10, 26), None, True, "Regular", 70),
+            (date(2026, 10, 31), "off", True, "Regular", 70),
+            (date(2026, 11, 1), "off", True, "Regular", 70),
+        )
+        for day, state, configured, expected, soc in cases:
+            with self.subTest(day=day, state=state, configured=configured):
+                hass = FakeHass(saved)
+                put_live(hass, sample_preset())
+                if state is not None:
+                    hass.states.async_set(workday, state)
+                entry = FakeEntry(
+                    data={MANAGER.CONF_WORKDAY_ENTITY: workday},
+                    options={} if configured else {MANAGER.CONF_WORKDAY_ENTITY: ""},
+                )
+                now = datetime.combine(day, time(0, 0, 15))
+                with patch.object(MANAGER.dt_util, "now", return_value=now), \
+                        patch.object(MANAGER.asyncio, "sleep", no_delay):
+                    await MANAGER.async_setup_entry(hass, entry)
+                    hass.midnight_callback(None)
+                    await hass.finish_tasks()
+                self.assertEqual(MANAGER.snapshot(hass, TEST_PREFIX)["slots"][0]["soc"], soc)
+                self.assertIn(f"applied {expected}", hass.saved["last_automatic"])
+                self.assertNotIn(
+                    MANAGER.eid(TEST_PREFIX, "switch", "time_of_use_holiday"), hass.states
+                )
+
+    async def test_non_working_weekday_without_holiday_assignment_skips_apply(self):
+        hass = FakeHass({
+            "presets": {"Regular": sample_preset()},
+            "assignments": {"monday": "Regular"},
+            "auto_enabled": True,
+        })
+        put_live(hass, sample_preset())
+        workday = "binary_sensor.workday_today"
+        hass.states.async_set(workday, "off")
+        entry = FakeEntry(options={MANAGER.CONF_WORKDAY_ENTITY: workday})
+        await MANAGER.async_setup_entry(hass, entry)
+        hass.listeners["homeassistant_started"](None)
+        await hass.finish_tasks()
+        self.assertIn("no preset for holiday", hass.saved["last_automatic"])
+        self.assertEqual(hass.services.writes, [])
+
     async def test_entry_options_set_the_price_entities_used_by_selling(self):
         hass = FakeHass()
         put_live(hass, sample_preset())
@@ -1055,14 +1149,17 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_weekday_assignments_and_auto_setting_restore(self):
         await self.call("save_definition", name="Target", preset=sample_preset())
-        for day in MANAGER.DAYS:
+        for day in (*MANAGER.DAYS, "holiday"):
             await self.call("assign_day", day=day, name="Target")
         await self.call("set_auto", enabled=True)
         restored = FakeHass(self.hass.saved)
         await MANAGER.async_setup(restored, {MANAGER.DOMAIN: {}})
         attributes = restored.states[MANAGER.ENTITY].attributes
         self.assertTrue(attributes["auto_enabled"])
+        self.assertEqual(attributes["assignments"]["holiday"], "Target")
         self.assertEqual(set(attributes["assignments"].values()), {"Target"})
+        await restored.services.async_call(MANAGER.DOMAIN, "delete", {"name": "Target"})
+        self.assertEqual(restored.saved["assignments"]["holiday"], "")
 
     async def test_missing_control_prevents_all_writes(self):
         await self.call("save_definition", name="Target", preset=sample_preset())

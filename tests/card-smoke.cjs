@@ -47,6 +47,8 @@ card.hass = { states: {
 } };
 assert.match(card.shadowRoot.innerHTML, /New blank preset/);
 assert.match(card.shadowRoot.innerHTML, /id="editor-name"/);
+assert.match(card.shadowRoot.innerHTML, /<select data-day="holiday" disabled>/);
+assert.match(card.shadowRoot.innerHTML, /<select data-day="monday">/);
 const slots = [0, 4, 8, 12, 16, 20].map(hour => ({
   start: `${String(hour).padStart(2, "0")}:00:00`, soc: 25, power: 12000,
   grid_charge: false, gen: false,
@@ -54,7 +56,8 @@ const slots = [0, 4, 8, 12, 16, 20].map(hour => ({
 const attributes = {
   presets: { Weekday: { work_mode: "Zero Export To CT", solar_sell: true, slots } },
   preset_ids: { Weekday: "stable-hash-id" },
-  assignments: {}, auto_enabled: false,
+  assignments: { holiday: "Weekday" }, auto_enabled: false,
+  workday_entity: "binary_sensor.workday_today",
   work_mode_entity: "select.my_deye_system_work_mode",
 };
 const liveStates = {
@@ -77,6 +80,7 @@ assert.match(card.shadowRoot.innerHTML, /Current inverter settings/);
 assert.match(card.shadowRoot.innerHTML, /id="card-language"/);
 assert.match(card.shadowRoot.innerHTML, /class="day-column workdays">[\s\S]*Monday[\s\S]*Friday/);
 assert.match(card.shadowRoot.innerHTML, /class="day-column weekend">[\s\S]*Saturday[\s\S]*Sunday/);
+assert.match(card.shadowRoot.innerHTML, /<label>Holiday<\/label><select data-day="holiday">[\s\S]*?<option value="Weekday" selected>/);
 assert.match(card.shadowRoot.innerHTML, /37 %/);
 assert.match(card.shadowRoot.innerHTML, /6000 W/);
 assert.match(card.shadowRoot.innerHTML, /\.live-slots\{display:grid;grid-template-columns:1fr/);
@@ -102,6 +106,11 @@ card.hass = { states: {
 assert.match(liveSummary.innerHTML, /42 %/);
 assert.match(liveSummary.innerHTML, /00:00 – 05:00/);
 assert.equal(card.shadowRoot.innerHTML, originalHtml, "live updates do not discard editor inputs");
+card.hass = { states: {
+  ...liveStates,
+  "sensor.deye_tou_preset_manager": { attributes: { ...attributes, workday_entity: "" } },
+} };
+assert.match(card.shadowRoot.innerHTML, /<select data-day="holiday" disabled>[\s\S]*?<option value="Weekday" selected>/);
 const firstEnd = { dataset: { endIdx: "0" }, textContent: "" };
 const lastEnd = { dataset: { endIdx: "5" }, textContent: "" };
 const timeInput = {
@@ -227,7 +236,7 @@ async function testRename() {
   assert.equal(card._editor.presetId, "stable-hash-id");
   assert.equal(card._pendingSavedName, null);
   global.fetch = async url => {
-    assert.match(url, /card-pl\.json\?v=1\.0\.4$/);
+    assert.match(url, /card-pl\.json\?v=1\.0\.5$/);
     return { ok: true, json: async () => polish };
   };
   card.hass = { ...card._hass, language: "pl" };
@@ -248,8 +257,8 @@ async function testRename() {
   const uncachedCard = new Card();
   uncachedCard.setConfig({});
   global.fetch = async url => {
-    if (/card-pl\.json\?v=1\.0\.4$/.test(url)) return { ok: false };
-    assert.match(url, /card-en\.json\?v=1\.0\.4$/);
+    if (/card-pl\.json\?v=1\.0\.5$/.test(url)) return { ok: false };
+    assert.match(url, /card-en\.json\?v=1\.0\.5$/);
     return { ok: true, json: async () => english };
   };
   uncachedCard.hass = { language: "pl", states: {} };

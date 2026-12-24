@@ -28,7 +28,7 @@ save_definition:
         object:
     preset_id:
       name: Existing preset ID
-      description: Stable ID from the manager sensor's preset_ids attribute; keeps weekday assignments when changing the name.
+      description: Stable ID from the manager sensor's preset_ids attribute. Changing the name keeps schedule assignments.
       selector:
         text:
     overwrite:
@@ -46,7 +46,7 @@ delete:
         text:
 assign_day:
   name: Assign day
-  description: Assign a preset to a weekday, or clear the assignment with an empty name.
+  description: Assign a preset to a day of the week or to Holiday. An empty name clears the assignment.
   fields:
     day:
       name: Day
@@ -61,6 +61,7 @@ assign_day:
             - friday
             - saturday
             - sunday
+            - holiday
     name:
       name: Preset name
       required: true

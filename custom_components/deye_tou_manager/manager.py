@@ -24,11 +24,12 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CARD_PATH, CARD_RESOURCE_URL, CARD_TRANSLATION_PATH, CARD_TRANSLATION_URL, CARD_URL,
+    ASSIGNMENT_DAYS, CARD_PATH, CARD_RESOURCE_URL, CARD_TRANSLATION_PATH, CARD_TRANSLATION_URL,
+    CARD_URL,
     CONF_BATTERY_SOC_ENTITY, CONF_EXPORT_ENERGY_ENTITY, CONF_IMPORT_ENERGY_ENTITY,
-    CONF_TODAY_PRICE_ENTITY, CONF_TOMORROW_PRICE_ENTITY, CONF_WORK_MODE_ENTITY, DAYS,
-    DOMAIN, ENTITY, LEGACY_WORK_MODE_ENTITY, NET_EXPORT_ENTITY, REVENUE_DEFAULTS, REVENUE_ENTITY,
-    RCE_PRICE_UNIQUE_IDS, SELLING_DEFAULTS,
+    CONF_TODAY_PRICE_ENTITY, CONF_TOMORROW_PRICE_ENTITY, CONF_WORKDAY_ENTITY, CONF_WORK_MODE_ENTITY,
+    DAYS, DOMAIN, ENTITY, HOLIDAY, LEGACY_WORK_MODE_ENTITY, NET_EXPORT_ENTITY, RCE_PRICE_UNIQUE_IDS,
+    REVENUE_DEFAULTS, REVENUE_ENTITY, SELLING_DEFAULTS,
 )
 from .dashboard import async_register_dashboard_resource
 from .entities import (
@@ -68,6 +69,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             work_mode_entity=resolve_work_mode_entity(
                 hass, settings.get(CONF_WORK_MODE_ENTITY)
             ),
+            workday_entity=settings.get(CONF_WORKDAY_ENTITY, ""),
             selling_price_entities={
                 CONF_TODAY_PRICE_ENTITY: settings.get(CONF_TODAY_PRICE_ENTITY, ""),
                 CONF_TOMORROW_PRICE_ENTITY: settings.get(CONF_TOMORROW_PRICE_ENTITY, ""),
@@ -91,6 +93,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     CONF_WORK_MODE_ENTITY, entry.data.get(CONF_WORK_MODE_ENTITY)
                 )
             ),
+            workday_entity=entry.options.get(
+                CONF_WORKDAY_ENTITY, entry.data.get(CONF_WORKDAY_ENTITY, "")
+            ),
             selling_price_entities={
                 CONF_TODAY_PRICE_ENTITY: entry.options.get(CONF_TODAY_PRICE_ENTITY, ""),
                 CONF_TOMORROW_PRICE_ENTITY: entry.options.get(CONF_TOMORROW_PRICE_ENTITY, ""),
@@ -110,7 +115,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Apply a changed Work Mode selection without restarting HA."""
+    """Apply changed integration settings without restarting HA."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -139,6 +144,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_start_manager(
     hass: HomeAssistant, *, yaml_configured: bool, work_mode_entity: str,
+    workday_entity: str = "",
     selling_price_entities: dict[str, str] | None = None,
     revenue_entities: dict[str, str] | None = None,
 ) -> None:
@@ -149,7 +155,7 @@ async def _async_start_manager(
     saved = await store.async_load() or {}
     migrating = saved.get("preset_schema") != 2
     if migrating:
-        # Version 1 keyed presets and weekday assignments by editable names.
+        # Version 1 keyed presets and schedule assignments by editable names.
         presets = {}
         name_ids = {}
         for name, preset in saved.get("presets", {}).items():
@@ -157,11 +163,12 @@ async def _async_start_manager(
             presets[preset_id] = {"name": name, "preset": preset}
             name_ids[name] = preset_id
         assignments = {
-            day: name_ids.get(saved.get("assignments", {}).get(day, ""), "") for day in DAYS
+            day: name_ids.get(saved.get("assignments", {}).get(day, ""), "")
+            for day in ASSIGNMENT_DAYS
         }
     else:
         presets = saved.get("presets", {})
-        assignments = {day: saved.get("assignments", {}).get(day, "") for day in DAYS}
+        assignments = {day: saved.get("assignments", {}).get(day, "") for day in ASSIGNMENT_DAYS}
     auto_enabled = bool(saved.get("auto_enabled", False))
     last_automatic = saved.get("last_automatic", "Not run yet")
     saved_selling = saved.get("selling") or {}
@@ -258,6 +265,7 @@ async def _async_start_manager(
             "assignments": assignment_names,
             "auto_enabled": auto_enabled,
             "work_mode_entity": work_mode_entity,
+            CONF_WORKDAY_ENTITY: workday_entity,
             "last_automatic": last_automatic,
             "selling": copy.deepcopy(selling),
             "revenue": copy.deepcopy(revenue),
@@ -357,7 +365,7 @@ async def _async_start_manager(
             if preset_id is None:
                 raise HomeAssistantError("Preset not found")
             del presets[preset_id]
-            for day in DAYS:
+            for day in ASSIGNMENT_DAYS:
                 if assignments[day] == preset_id:
                     assignments[day] = ""
             record_action("Preset deleted", name)
@@ -370,7 +378,8 @@ async def _async_start_manager(
             if name and preset_id is None:
                 raise HomeAssistantError("Preset not found")
             assignments[day] = preset_id
-            record_action("Weekday assignment changed", f"{day}: {name or 'cleared'}")
+            action = "Holiday assignment changed" if day == HOLIDAY else "Weekday assignment changed"
+            record_action(action, f"{day}: {name or 'cleared'}")
             await persist()
 
     async def apply_preset_locked(preset_id: str, skip_if_current: bool = False) -> bool:
@@ -1094,10 +1103,15 @@ async def _async_start_manager(
                 await persist()
             return
 
-        day = DAYS[dt_util.now().weekday()]
         async with lock:
             if not runtime["active"] or not auto_enabled:
                 return
+            weekday = dt_util.now().weekday()
+            day = DAYS[weekday]
+            if weekday < 5 and workday_entity:
+                workday = hass.states.get(workday_entity)
+                if workday is not None and workday.state == "off":
+                    day = HOLIDAY
             preset_id = assignments.get(day, "")
             if not preset_id or preset_id not in presets:
                 last_automatic = f"{dt_util.now():%Y-%m-%d %H:%M} · no preset for {day}"
@@ -1131,7 +1145,7 @@ async def _async_start_manager(
         vol.Required("name"): name_schema,
     }))
     hass.services.async_register(DOMAIN, "assign_day", assign, schema=vol.Schema({
-        vol.Required("day"): vol.In(DAYS),
+        vol.Required("day"): vol.In(ASSIGNMENT_DAYS),
         vol.Required("name"): str,
     }))
     hass.services.async_register(DOMAIN, "apply", apply, schema=vol.Schema({
